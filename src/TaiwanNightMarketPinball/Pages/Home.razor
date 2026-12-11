@@ -1,0 +1,340 @@
+@page "/"
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<PageTitle>台灣夜市彈珠台</PageTitle>
+
+<div class="page" tabindex="0" @onkeydown="OnKeyDown" @onkeyup="OnKeyUp">
+    <div class="ink-mountains" aria-hidden="true"></div>
+    <section class="game-shell">
+        <div class="board-wrap">
+            <canvas id="pinballCanvas" width="720" height="920" aria-label="台灣夜市彈珠台遊戲畫面"></canvas>
+        </div>
+
+        <aside class="panel">
+            <p class="eyebrow">臺灣夜市 · 古風彈珠</p>
+            <h1>夜市彈珠台</h1>
+            <p class="intro">三局定勝負，每局十二顆。同一格打進四顆，額外得該格十分倍獎勵。</p>
+
+            <div class="stats">
+                <div>
+                    <span>局數</span>
+                    <strong>@_game.Round / @PinballGame.TotalRounds</strong>
+                </div>
+                <div>
+                    <span>本局彈珠</span>
+                    <strong>@_game.BallsRemaining</strong>
+                </div>
+                <div>
+                    <span>本局分數</span>
+                    <strong>@_game.RoundScore</strong>
+                </div>
+                <div>
+                    <span>總分</span>
+                    <strong>@_game.Score</strong>
+                </div>
+            </div>
+
+            <div class="slot-counts" aria-label="各格已打進的彈珠數">
+                @for (var i = 0; i < BoardLayout.Slots.Count; i++)
+                {
+                    <div class="@(_game.SlotCounts[i] > 0 && _game.SlotCounts[i] % PinballGame.SameSlotBonusEvery == 0 ? "slot-count bonus" : "slot-count")">
+                        <span>@BoardLayout.Slots[i].Label</span>
+                        <strong>@_game.SlotCounts[i] 顆</strong>
+                    </div>
+                }
+            </div>
+
+            <div class="power-label">
+                <span>發射力道</span>
+                <strong>@_game.Power.ToString("0")%</strong>
+            </div>
+            <div class="power-track" aria-label="發射力道">
+                <div class="power-fill" style="width: @_game.Power.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+            </div>
+
+            @if (_game.Phase == GamePhase.RoundComplete)
+            {
+                <button class="launch-button" @onclick="StartNextRound">開始第 @(_game.Round + 1) 局</button>
+            }
+            else
+            {
+                <button class="launch-button"
+                        disabled="@(_game.Phase is GamePhase.BallInPlay or GamePhase.GameOver)"
+                        @onpointerdown="BeginCharge"
+                        @onpointerup="ReleaseLaunch"
+                        @onpointercancel="ReleaseLaunch">
+                    按住蓄力，放開射出（力道 25% 起跳）
+                </button>
+            }
+
+            <button class="restart-button" @onclick="Restart">重新開局</button>
+            <p class="message">@_game.Message</p>
+
+            @if (_game.Phase == GamePhase.GameOver && !_scoreSubmitted)
+            {
+                <form class="score-form" @onsubmit="SubmitScore" @onsubmit:preventDefault="true">
+                    <label for="playerId">三局總分 @_game.Score 分，輸入 ID 上排行榜</label>
+                    <div>
+                        <input id="playerId" maxlength="16" placeholder="你的 ID" @bind="_playerId" @bind:event="oninput" />
+                        <button type="submit" disabled="@string.IsNullOrWhiteSpace(_playerId)">登榜</button>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_leaderboardMessage))
+                    {
+                        <p>@_leaderboardMessage</p>
+                    }
+                </form>
+            }
+            else if (!string.IsNullOrWhiteSpace(_leaderboardMessage))
+            {
+                <p class="leaderboard-message">@_leaderboardMessage</p>
+            }
+
+            <section class="leaderboard">
+                <h2>排行榜 · 前十名</h2>
+                @if (_leaderboard.Entries.Count == 0)
+                {
+                    <p class="empty-leaderboard">尚無紀錄，第一位上榜的就是你。</p>
+                }
+                else
+                {
+                    <ol>
+                        @foreach (var entry in _leaderboard.Entries)
+                        {
+                            <li>
+                                <span class="rank">@(_leaderboard.Entries.ToList().IndexOf(entry) + 1)</span>
+                                <span class="player-id">@entry.PlayerId</span>
+                                <strong>@entry.Score 分</strong>
+                            </li>
+                        }
+                    </ol>
+                }
+                <p class="leaderboard-note">排行榜保存在這台裝置的瀏覽器中。</p>
+            </section>
+
+            <div class="rules">
+                <h2>玩法</h2>
+                <ul>
+                    <li>每局固定 12 顆，共三局，36 顆打完結算。</li>
+                    <li>落入格子只得分，不再獎勵彈珠。</li>
+                    <li>同一局同一格每打進 4 顆，額外得該格 10 倍分數。</li>
+                    <li>力道太弱退回發射道，該顆不算。</li>
+                    <li>碰到紅色獎勵釘，額外 +5 分。</li>
+                </ul>
+            </div>
+        </aside>
+    </section>
+</div>
+
+@code {
+    private const string LeaderboardStorageKey = "taiwan-night-market-pinball-leaderboard-v1";
+
+    private readonly PinballGame _game = new();
+    private readonly Leaderboard _leaderboard = new();
+    private readonly CancellationTokenSource _loopCancellation = new();
+    private Task? _gameLoop;
+    private bool _canvasReady;
+    private bool _spaceHeld;
+    private bool _scoreSubmitted;
+    private string _playerId = string.Empty;
+    private string _leaderboardMessage = string.Empty;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await LoadLeaderboardAsync();
+
+        await JS.InvokeVoidAsync(
+            "nightMarketPinball.init",
+            "pinballCanvas",
+            _game.Pins.Select(pin => new { x = pin.X, y = pin.Y, isBonus = pin.IsBonus }).ToArray(),
+            BoardLayout.Slots.Select(slot => new
+            {
+                points = slot.Points,
+                label = slot.Label
+            }).ToArray());
+
+        _canvasReady = true;
+        await DrawAsync();
+        _gameLoop = RunGameLoopAsync(_loopCancellation.Token);
+        StateHasChanged();
+    }
+
+    private async Task LoadLeaderboardAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>(
+                "nightMarketPinball.loadLeaderboard",
+                LeaderboardStorageKey);
+
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var entries = System.Text.Json.JsonSerializer.Deserialize<List<LeaderboardEntry>>(json);
+                if (entries is not null)
+                {
+                    _leaderboard.Load(entries);
+                }
+            }
+        }
+        catch (JSException)
+        {
+            _leaderboardMessage = "排行榜讀取失敗，本次先以空榜開始。";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            _leaderboardMessage = "排行榜資料損壞，本次先以空榜開始。";
+        }
+    }
+
+    private async Task SaveLeaderboardAsync()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(_leaderboard.Entries);
+        await JS.InvokeVoidAsync(
+            "nightMarketPinball.saveLeaderboard",
+            LeaderboardStorageKey,
+            json);
+    }
+
+    private async Task SubmitScore()
+    {
+        if (_game.Phase != GamePhase.GameOver || _scoreSubmitted)
+        {
+            return;
+        }
+
+        try
+        {
+            var rank = _leaderboard.Add(_playerId, _game.Score);
+            await SaveLeaderboardAsync();
+            _scoreSubmitted = true;
+            _leaderboardMessage = rank is >= 1 and <= Leaderboard.MaxEntries
+                ? $"恭喜 {_playerId.Trim()}，以 {_game.Score} 分登上排行榜第 {rank} 名！"
+                : $"總分 {_game.Score} 分，未能進入前十名，再接再厲。";
+        }
+        catch (ArgumentException ex)
+        {
+            _leaderboardMessage = ex.Message;
+        }
+    }
+
+    private async Task RunGameLoopAsync(CancellationToken cancellationToken)
+    {
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var previous = stopwatch.Elapsed;
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(16, cancellationToken);
+
+                var now = stopwatch.Elapsed;
+                var deltaSeconds = Math.Min((now - previous).TotalSeconds, 0.05);
+                previous = now;
+
+                if (_game.Phase is GamePhase.Charging or GamePhase.BallInPlay)
+                {
+                    _game.Update(deltaSeconds);
+                    await DrawAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 元件卸載時正常結束。
+        }
+    }
+
+    private async Task DrawAsync()
+    {
+        if (!_canvasReady)
+        {
+            return;
+        }
+
+        await JS.InvokeVoidAsync(
+            "nightMarketPinball.draw",
+            new
+            {
+                ballX = _game.BallX,
+                ballY = _game.BallY,
+                power = _game.Power,
+                phase = _game.Phase.ToString(),
+                round = _game.Round,
+                ballsRemaining = _game.BallsRemaining,
+                score = _game.Score,
+                slotCounts = _game.SlotCounts.ToArray()
+            });
+    }
+
+    private void BeginCharge()
+    {
+        _game.BeginCharge();
+    }
+
+    private async Task ReleaseLaunch()
+    {
+        if (_game.ReleaseLaunch())
+        {
+            await DrawAsync();
+        }
+    }
+
+    private async Task StartNextRound()
+    {
+        if (_game.StartNextRound())
+        {
+            await DrawAsync();
+        }
+    }
+
+    private async Task Restart()
+    {
+        _game.StartNewGame();
+        _scoreSubmitted = false;
+        _leaderboardMessage = string.Empty;
+        await DrawAsync();
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Code == "Space" && !_spaceHeld)
+        {
+            _spaceHeld = true;
+            BeginCharge();
+        }
+    }
+
+    private async Task OnKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Code == "Space")
+        {
+            _spaceHeld = false;
+            await ReleaseLaunch();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _loopCancellation.Cancel();
+
+        if (_gameLoop is not null)
+        {
+            try
+            {
+                await _gameLoop;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        _loopCancellation.Dispose();
+    }
+}
