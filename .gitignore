@@ -1,0 +1,17 @@
+## .NET
+bin/
+obj/
+out/
+TestResults/
+*.user
+*.suo
+.vs/
+
+## Blazor publish output
+publish/
+wwwroot/_framework/
+
+## OS / editors
+.DS_Store
+.idea/
+*.swp
