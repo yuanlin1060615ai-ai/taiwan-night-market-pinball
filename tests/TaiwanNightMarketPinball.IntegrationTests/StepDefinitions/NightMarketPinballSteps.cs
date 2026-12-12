@@ -21,7 +21,7 @@ public sealed class NightMarketPinballSteps
     {
         for (var i = 0; i < count; i++)
         {
-            _leaderboard.Add($"舊玩家{i + 1}", lowestScore + i * 100);
+            _leaderboard.Add($"舊玩家{i + 1}", lowestScore + i * 10);
         }
     }
 
