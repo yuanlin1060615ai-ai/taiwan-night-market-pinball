@@ -9,6 +9,7 @@ public sealed class NightMarketPinballSteps
     private readonly PinballGame _game = new(seed: 42);
     private readonly Leaderboard _leaderboard = new();
     private Slot? _lastAwardedSlot;
+    private int _launchPower;
 
     [Given("我開始一場新遊戲")]
     public void GivenIStartANewGame()
@@ -28,13 +29,26 @@ public sealed class NightMarketPinballSteps
     [When("我以 {int}% 力道發射彈珠")]
     public void WhenILaunchWithPower(int power)
     {
+        _launchPower = power;
         Assert.True(_game.LaunchWithPower(power));
     }
 
     [When("我等待彈珠落定")]
     public void WhenIWaitForBallToSettle()
     {
-        Assert.True(_game.SimulateUntilSettled());
+        // 彈回發射道的球可以重打；力道足夠時重打到落入格子為止。
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            Assert.True(_game.SimulateUntilSettled());
+            if (_game.LastSlot is not null || _launchPower == 0)
+            {
+                return;
+            }
+
+            Assert.True(_game.LaunchWithPower(_launchPower));
+        }
+
+        Assert.Fail("彈珠連續彈回發射道，無法落入格子。");
     }
 
     [When("我發射一顆彈珠並落入第 {int} 格")]
