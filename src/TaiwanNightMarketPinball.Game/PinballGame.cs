@@ -140,7 +140,7 @@ public sealed class PinballGame
         BallX = BoardLayout.BallStartX;
         BallY = BoardLayout.BallStartY;
         VelocityX = 0;
-        VelocityY = -(900 + Power * 5.5);
+        VelocityY = -(950 + Power * 5.5);
         _enteredMainBoard = false;
         _stuckSeconds = 0;
         _hitBonusPins.Clear();
