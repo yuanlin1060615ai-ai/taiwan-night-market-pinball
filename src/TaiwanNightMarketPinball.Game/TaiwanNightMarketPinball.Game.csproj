@@ -2,4 +2,7 @@
   <PropertyGroup>
     <RootNamespace>TaiwanNightMarketPinball.Game</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaiwanNightMarketPinball.UnitTests" />
+  </ItemGroup>
 </Project>

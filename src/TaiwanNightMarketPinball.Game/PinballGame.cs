@@ -57,6 +57,7 @@ public sealed class PinballGame
     private double _stuckSeconds;
     private bool _enteredMainBoard;
     private int? _lockedSlotIndex;
+    private int _bonusPointsThisLaunch;
     private double _collectionSeconds;
     private bool _collectionStartsNewGame;
 
@@ -84,8 +85,8 @@ public sealed class PinballGame
     public double Power { get; private set; }
     public double BallX => _activeBall.X;
     public double BallY => _activeBall.Y;
-    public double VelocityX { get; private set; }
-    public double VelocityY { get; private set; }
+    public double VelocityX { get; internal set; }
+    public double VelocityY { get; internal set; }
 
     /// <summary>0 表示橫桿完全托住格子，1 表示橫桿已完全抽掉。</summary>
     public double SupportBarOffset { get; private set; }
@@ -195,6 +196,7 @@ public sealed class PinballGame
         _lockedSlotIndex = null;
         _stuckSeconds = 0;
         _hitBonusPins.Clear();
+        _bonusPointsThisLaunch = 0;
         LastSlot = null;
         LastBonusPoints = 0;
         Phase = GamePhase.BallInPlay;
@@ -346,11 +348,28 @@ public sealed class PinballGame
         _activeBall = nextBall;
         _activeBall.State = BoardBallState.Loading;
         _activeBall.LoadingStage = 0;
+
+        // 其餘球槽彈珠往右補位，維持全部靠右排隊。
+        var waitingIndex = 0;
+        foreach (var ball in _balls
+                     .Where(ball => ball.State == BoardBallState.Waiting)
+                     .OrderByDescending(ball => ball.X))
+        {
+            ball.TargetX = BoardLayout.GetTroughBallX(waitingIndex++);
+        }
+
         Phase = GamePhase.LoadingBall;
     }
 
     private void UpdateLoadingBall(double deltaSeconds)
     {
+        foreach (var ball in _balls.Where(ball => ball.State == BoardBallState.Waiting))
+        {
+            var dx = ball.TargetX - ball.X;
+            var maxMove = 420 * deltaSeconds;
+            ball.X += Math.Clamp(dx, -maxMove, maxMove);
+        }
+
         const double speed = 560;
         var remainingDistance = speed * deltaSeconds;
 
@@ -400,7 +419,7 @@ public sealed class PinballGame
             : "抽掉橫桿，彈珠回到最底下…";
 
         var troughIndex = 0;
-        foreach (var ball in _balls.OrderBy(ball => ball.X).ThenBy(ball => ball.Y))
+        foreach (var ball in _balls.OrderByDescending(ball => ball.X).ThenBy(ball => ball.Y))
         {
             ball.State = BoardBallState.Collecting;
             ball.SlotIndex = null;
@@ -625,6 +644,7 @@ public sealed class PinballGame
             {
                 Score += 5;
                 RoundScore += 5;
+                _bonusPointsThisLaunch += 5;
                 Message = "碰到紅色獎勵釘，+5 分！";
             }
         }
@@ -696,12 +716,17 @@ public sealed class PinballGame
 
     private void CheckSettled()
     {
-        if (!_enteredMainBoard &&
-            _activeBall.X > BoardLayout.DividerX &&
+        // 打出去又彈回發射道（包含進過主盤面再彈回來）都不算，
+        // 彈珠回到發射位置，可以直接重打。
+        if (_activeBall.X > BoardLayout.DividerX &&
             _activeBall.Y >= BoardLayout.BallStartY &&
             VelocityY > 0)
         {
+            var hadEnteredMainBoard = _enteredMainBoard;
             BallsRemaining++;
+            Score -= _bonusPointsThisLaunch;
+            RoundScore -= _bonusPointsThisLaunch;
+            _bonusPointsThisLaunch = 0;
             Power = 0;
             _activeBall.X = BoardLayout.BallStartX;
             _activeBall.Y = BoardLayout.BallStartY;
@@ -712,7 +737,9 @@ public sealed class PinballGame
             _lockedSlotIndex = null;
             _stuckSeconds = 0;
             Phase = GamePhase.Ready;
-            Message = "力道太弱，彈珠退回發射道，這顆不算！";
+            Message = hadEnteredMainBoard
+                ? "彈珠彈回發射道，這顆不算，可以重打！"
+                : "力道太弱，彈珠退回發射道，這顆不算，可以重打！";
             return;
         }
 
@@ -721,7 +748,9 @@ public sealed class PinballGame
             return;
         }
 
-        if (_lockedSlotIndex is null && _activeBall.Y >= BoardLayout.SlotTop)
+        if (_lockedSlotIndex is null &&
+            _activeBall.X < BoardLayout.DividerX &&
+            _activeBall.Y >= BoardLayout.SlotTop)
         {
             _lockedSlotIndex = BoardLayout.GetSlotIndex(_activeBall.X);
         }

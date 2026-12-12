@@ -76,7 +76,9 @@ public static class BoardLayout
             BoardBottom - BallRadius - row * BallRadius * 2);
     }
 
-    public static double GetTroughBallX(int index) => 72 + index * (BallRadius * 2 + 3);
+    // 球槽彈珠全部靠右排隊：index 0 是最靠近發射道的一顆。
+    public static double GetTroughBallX(int index) =>
+        DividerX - BallRadius - 14 - index * (BallRadius * 2 + 3);
 
     public static int GetSlotIndex(double ballX)
     {

@@ -256,6 +256,59 @@ public sealed class PinballGameTests
         Assert.All(counts, count => Assert.InRange(count, 12, 72));
     }
 
+    [Fact]
+    public void WaitingBalls_QueueAgainstRightSideOfTrough()
+    {
+        var game = new PinballGame(seed: 42);
+
+        var waiting = game.Balls
+            .Where(ball => ball.State == BoardBallState.Waiting)
+            .ToArray();
+
+        Assert.Equal(11, waiting.Length);
+        Assert.Equal(BoardLayout.GetTroughBallX(0), waiting.Max(ball => ball.X));
+        Assert.All(waiting, ball => Assert.True(ball.X > BoardLayout.DividerX / 2));
+
+        // 打完一顆、下一顆上球後，其餘彈珠往右補位，仍全部靠右。
+        Assert.True(game.LaunchWithPower(85));
+        game.SettleBallInSlot(3);
+        Assert.True(game.SimulateUntilSettled());
+
+        waiting = game.Balls
+            .Where(ball => ball.State == BoardBallState.Waiting)
+            .ToArray();
+        Assert.Equal(10, waiting.Length);
+        Assert.Equal(BoardLayout.GetTroughBallX(0), waiting.Max(ball => ball.X), precision: 0);
+    }
+
+    [Fact]
+    public void BallBouncingBackToLauncher_CanBeLaunchedAgain()
+    {
+        var game = new PinballGame(seed: 42);
+        Assert.True(game.LaunchWithPower(85));
+        Assert.Equal(11, game.BallsRemaining);
+
+        var ball = game.Balls.Single(ball => ball.State == BoardBallState.InPlay);
+
+        // 先進主盤面，再彈回發射道落回發射位置。
+        ball.X = 500;
+        ball.Y = 300;
+        game.VelocityX = 0;
+        game.VelocityY = 0;
+        game.Update(1d / 240d);
+
+        ball.X = BoardLayout.BallStartX;
+        ball.Y = BoardLayout.BallStartY + 5;
+        game.VelocityX = 0;
+        game.VelocityY = 120;
+        game.Update(1d / 240d);
+
+        Assert.Equal(GamePhase.Ready, game.Phase);
+        Assert.Equal(12, game.BallsRemaining);
+        Assert.Contains("可以重打", game.Message);
+        Assert.True(game.LaunchWithPower(85));
+    }
+
     [Theory]
     [InlineData(899, "安慰獎")]
     [InlineData(900, "小獎")]
