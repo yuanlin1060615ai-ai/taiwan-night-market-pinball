@@ -41,8 +41,8 @@ public sealed class PinballGameTests
     {
         var game = new PinballGame(seed: 42);
 
-        Assert.True(game.LaunchWithPower(power));
-        Assert.True(game.SimulateUntilSettled());
+        LaunchUntilSettledInSlot(game, power);
+
         Assert.NotNull(game.LastSlot);
         Assert.Equal(11, game.BallsRemaining);
     }
@@ -193,8 +193,7 @@ public sealed class PinballGameTests
     {
         var game = new PinballGame(seed: 42);
 
-        Assert.True(game.LaunchWithPower(85));
-        Assert.True(game.SimulateUntilSettled());
+        LaunchUntilSettledInSlot(game, 85);
 
         Assert.Equal(GamePhase.Ready, game.Phase);
         Assert.Equal(11, game.BallsRemaining);
@@ -243,8 +242,7 @@ public sealed class PinballGameTests
             {
                 var before = game.SlotCounts.ToArray();
                 var power = 25 + launchIndex * 37 % 76;
-                Assert.True(game.LaunchWithPower(power));
-                Assert.True(game.SimulateUntilSettled());
+                LaunchUntilSettledInSlot(game, power);
 
                 var slotIndex = Enumerable.Range(0, counts.Length)
                     .Single(i => game.SlotCounts[i] == before[i] + 1);
@@ -307,6 +305,22 @@ public sealed class PinballGameTests
         Assert.Equal(12, game.BallsRemaining);
         Assert.Contains("可以重打", game.Message);
         Assert.True(game.LaunchWithPower(85));
+    }
+
+    private static void LaunchUntilSettledInSlot(PinballGame game, double power)
+    {
+        // 彈回發射道的球可以重打；重打到落入格子為止。
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            Assert.True(game.LaunchWithPower(power));
+            Assert.True(game.SimulateUntilSettled());
+            if (game.LastSlot is not null)
+            {
+                return;
+            }
+        }
+
+        Assert.Fail("彈珠連續彈回發射道，無法落入格子。");
     }
 
     [Theory]
