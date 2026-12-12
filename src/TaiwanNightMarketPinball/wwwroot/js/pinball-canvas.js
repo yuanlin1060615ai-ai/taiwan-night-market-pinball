@@ -289,8 +289,8 @@ window.nightMarketPinball = (() => {
             context.textAlign = 'center';
             context.textBaseline = 'middle';
             context.fillStyle = '#ffe9a8';
-            context.font = '900 21px "Noto Serif TC", "PMingLiU", serif';
-            context.fillText(`${slot.label} ${slot.points}分`, x + slotWidth / 2, labelTop + 17);
+            context.font = '900 18px "Noto Serif TC", "PMingLiU", serif';
+            context.fillText(`${slot.label}·${slot.points}分`, x + slotWidth / 2, labelTop + 17);
             const count = slotCounts?.[index] ?? 0;
             context.font = '700 14px "Noto Serif TC", serif';
             context.fillStyle = count > 0 && count % 4 === 0 ? '#fff2b2' : 'rgba(255,233,168,.78)';
