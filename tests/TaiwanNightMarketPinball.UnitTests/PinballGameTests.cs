@@ -265,7 +265,7 @@ public sealed class PinballGameTests
 
         Assert.Equal(11, waiting.Length);
         Assert.Equal(BoardLayout.GetTroughBallX(0), waiting.Max(ball => ball.X));
-        Assert.All(waiting, ball => Assert.True(ball.X > BoardLayout.DividerX / 2));
+        Assert.All(waiting, ball => Assert.True(ball.X > BoardLayout.GetTroughBallX(10) - 1));
 
         // 打完一顆、下一顆上球後，其餘彈珠往右補位，仍全部靠右。
         Assert.True(game.LaunchWithPower(85));
