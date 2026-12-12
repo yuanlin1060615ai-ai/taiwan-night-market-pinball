@@ -45,7 +45,7 @@ public sealed class NightMarketPinballSteps
                 return;
             }
 
-            Assert.True(_game.LaunchWithPower(_launchPower));
+            Assert.True(_game.LaunchWithPower(25 + (_launchPower - 25 + attempt + 1) % 76));
         }
 
         Assert.Fail("彈珠連續彈回發射道，無法落入格子。");

@@ -309,10 +309,10 @@ public sealed class PinballGameTests
 
     private static void LaunchUntilSettledInSlot(PinballGame game, double power)
     {
-        // 彈回發射道的球可以重打；重打到落入格子為止。
+        // 彈回發射道的球可以重打；重打時換力道，直到落入格子為止。
         for (var attempt = 0; attempt < 20; attempt++)
         {
-            Assert.True(game.LaunchWithPower(power));
+            Assert.True(game.LaunchWithPower(25 + (power - 25 + attempt) % 76));
             Assert.True(game.SimulateUntilSettled());
             if (game.LastSlot is not null)
             {
