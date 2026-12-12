@@ -75,7 +75,7 @@ public sealed class NightMarketPinballSteps
         }
     }
 
-    [When("玩家「{string}」以 {int} 分登榜")]
+    [When("玩家 {string} 以 {int} 分登榜")]
     public void WhenPlayerEntersLeaderboard(string playerId, int score)
     {
         _leaderboard.Add(playerId, score);
@@ -154,7 +154,7 @@ public sealed class NightMarketPinballSteps
         Assert.Equal(expected, _leaderboard.Entries.Count);
     }
 
-    [Then("排行榜第一名應該是「{string}」")]
+    [Then("排行榜第一名應該是 {string}")]
     public void ThenLeaderboardLeaderShouldBe(string expected)
     {
         Assert.Equal(expected, _leaderboard.Entries[0].PlayerId);
