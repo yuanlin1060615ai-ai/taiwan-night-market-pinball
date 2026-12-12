@@ -11,7 +11,7 @@ window.nightMarketPinball = (() => {
         bottom: 860,
         dividerX: 630,
         dividerTop: 250,
-        slotTop: 760
+        slotTop: 748
     };
 
     // Canvas coordinates for the physical board top are offset in the game
@@ -270,33 +270,37 @@ window.nightMarketPinball = (() => {
 
     function drawSlots(slotCounts) {
         const slotWidth = (board.dividerX - board.left) / slots.length;
+        const labelTop = board.slotTop - 52;
 
         slots.forEach((slot, index) => {
             const x = board.left + index * slotWidth;
             const isCenter = index === 3;
 
-            const gradient = context.createLinearGradient(x, board.slotTop, x, board.bottom);
-            gradient.addColorStop(0, isCenter ? '#a52a21' : '#5d3a1a');
-            gradient.addColorStop(1, isCenter ? '#6d1d16' : '#3d2112');
-            context.fillStyle = gradient;
-            context.fillRect(x + 3, board.slotTop, slotWidth - 6, board.bottom - board.slotTop);
-
+            // 分數牌移到格子上方，格內只留彈珠，直立四顆剛好填滿。
+            const labelGradient = context.createLinearGradient(x, labelTop, x, board.slotTop);
+            labelGradient.addColorStop(0, isCenter ? '#a52a21' : '#5d3a1a');
+            labelGradient.addColorStop(1, isCenter ? '#6d1d16' : '#3d2112');
+            context.fillStyle = labelGradient;
+            context.fillRect(x + 3, labelTop, slotWidth - 6, board.slotTop - labelTop);
             context.strokeStyle = '#d9a441';
             context.lineWidth = 2;
-            context.strokeRect(x + 7, board.slotTop + 7, slotWidth - 14, board.bottom - board.slotTop - 14);
+            context.strokeRect(x + 7, labelTop + 5, slotWidth - 14, board.slotTop - labelTop - 10);
 
             context.textAlign = 'center';
             context.textBaseline = 'middle';
             context.fillStyle = '#ffe9a8';
-            context.font = '900 24px "Noto Serif TC", "PMingLiU", serif';
-            context.fillText(slot.label, x + slotWidth / 2, board.slotTop + 31);
-            context.font = '800 18px "Noto Serif TC", serif';
-            context.fillText(`${slot.points}分`, x + slotWidth / 2, board.slotTop + 58);
-
+            context.font = '900 21px "Noto Serif TC", "PMingLiU", serif';
+            context.fillText(`${slot.label} ${slot.points}分`, x + slotWidth / 2, labelTop + 17);
             const count = slotCounts?.[index] ?? 0;
-            context.font = '700 15px "Noto Serif TC", serif';
+            context.font = '700 14px "Noto Serif TC", serif';
             context.fillStyle = count > 0 && count % 4 === 0 ? '#fff2b2' : 'rgba(255,233,168,.78)';
-            context.fillText(`已進 ${count} 顆`, x + slotWidth / 2, board.slotTop + 82);
+            context.fillText(`已進 ${count} 顆`, x + slotWidth / 2, labelTop + 38);
+
+            const chamberGradient = context.createLinearGradient(x, board.slotTop, x, board.bottom);
+            chamberGradient.addColorStop(0, 'rgba(45,27,18,.28)');
+            chamberGradient.addColorStop(1, 'rgba(20,12,8,.48)');
+            context.fillStyle = chamberGradient;
+            context.fillRect(x + 3, board.slotTop, slotWidth - 6, board.bottom - board.slotTop);
         });
 
         context.strokeStyle = '#2d1b12';
@@ -308,6 +312,44 @@ window.nightMarketPinball = (() => {
             context.lineTo(x, board.bottom);
             context.stroke();
         }
+    }
+
+    function drawSupportBarAndTrough(supportBarOffset) {
+        const offset = Math.max(0, Math.min(1, supportBarOffset ?? 0));
+
+        // 底部球槽：未打的彈珠與回收後的彈珠都留在這裡。
+        context.save();
+        context.fillStyle = '#3d2112';
+        roundedRect(34, 902, 626, 12, 6);
+        context.fill();
+        context.strokeStyle = '#d9a441';
+        context.lineWidth = 2;
+        context.stroke();
+        context.fillStyle = '#5d3a1a';
+        context.fillRect(40, 866, 10, 38);
+        context.fillRect(620, 866, 10, 38);
+
+        // 格子下方的橫桿。下一局時往右抽掉，格內彈珠落到球槽。
+        const barX = board.left + offset * (board.dividerX - board.left);
+        const barGradient = context.createLinearGradient(barX, 856, barX, 872);
+        barGradient.addColorStop(0, '#d9a441');
+        barGradient.addColorStop(.5, '#8a572b');
+        barGradient.addColorStop(1, '#4a2a16');
+        context.fillStyle = barGradient;
+        roundedRect(barX, 856, board.dividerX - board.left, 14, 7);
+        context.fill();
+        context.strokeStyle = '#2d1b12';
+        context.lineWidth = 2;
+        context.stroke();
+
+        // 橫桿把手
+        context.beginPath();
+        context.arc(barX + board.dividerX - board.left + 12, 863, 11, 0, Math.PI * 2);
+        context.fillStyle = '#a52a21';
+        context.fill();
+        context.strokeStyle = '#d9a441';
+        context.stroke();
+        context.restore();
     }
 
     function drawPlunger(power) {
@@ -365,8 +407,19 @@ window.nightMarketPinball = (() => {
         drawWoodBoard();
         drawSlots(state.slotCounts);
         drawPins();
+        drawSupportBarAndTrough(state.supportBarOffset);
         drawPlunger(state.power ?? 0);
-        drawBall(state.ballX, state.ballY);
+
+        const balls = state.balls?.length
+            ? state.balls
+            : [{ x: state.ballX, y: state.ballY }];
+        // 先畫格內與球槽的球，最後畫正在移動的球。
+        balls
+            .filter(ball => ball.state === 'Settled' || ball.state === 'Waiting')
+            .forEach(ball => drawBall(ball.x, ball.y));
+        balls
+            .filter(ball => ball.state !== 'Settled' && ball.state !== 'Waiting')
+            .forEach(ball => drawBall(ball.x, ball.y));
     }
 
     return { init, draw, loadLeaderboard, saveLeaderboard };

@@ -56,6 +56,8 @@ public sealed class NightMarketPinballSteps
     public void WhenIStartNextRound()
     {
         Assert.True(_game.StartNextRound());
+        Assert.Equal(GamePhase.CollectingBalls, _game.Phase);
+        Assert.True(_game.SimulateUntilSettled());
     }
 
     [When("我完成三局而且每顆彈珠都落入第 {int} 格")]
@@ -71,6 +73,7 @@ public sealed class NightMarketPinballSteps
             if (round < PinballGame.TotalRounds)
             {
                 Assert.True(_game.StartNextRound());
+                Assert.True(_game.SimulateUntilSettled());
             }
         }
     }
@@ -166,9 +169,22 @@ public sealed class NightMarketPinballSteps
         Assert.True(_leaderboard.Entries[^1].Score > expected);
     }
 
+    [Then("第 {int} 格裡應該直立留著 {int} 顆彈珠")]
+    public void ThenSlotShouldContainStackedBalls(int slotNumber, int expected)
+    {
+        var settled = _game.Balls
+            .Where(ball => ball.State == BoardBallState.Settled && ball.SlotIndex == slotNumber - 1)
+            .ToArray();
+
+        Assert.Equal(expected, settled.Length);
+        Assert.All(settled, ball => Assert.Equal(settled[0].X, ball.X));
+        Assert.Equal(PinballGame.BallsPerRound, _game.Balls.Count);
+    }
+
     private void LaunchAndSettle(int slotIndex)
     {
         Assert.True(_game.LaunchWithPower(85));
         _lastAwardedSlot = _game.SettleBallInSlot(slotIndex);
+        Assert.True(_game.SimulateUntilSettled());
     }
 }

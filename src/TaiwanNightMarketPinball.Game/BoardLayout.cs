@@ -10,11 +10,13 @@ public static class BoardLayout
     public const double BoardBottom = 860;
     public const double DividerX = 630;
     public const double DividerTop = 230;
-    public const double SlotTop = 760;
+    public const double SlotTop = 748;
     public const double BallRadius = 14;
     public const double PinRadius = 6;
     public const double BallStartX = 660;
     public const double BallStartY = 815;
+    public const double TroughY = 890;
+    public const int BallsPerSlotColumn = 4;
 
     public static IReadOnlyList<Slot> Slots { get; } = new[]
     {
@@ -32,21 +34,49 @@ public static class BoardLayout
     public static IReadOnlyList<Pin> CreatePins()
     {
         var pins = new List<Pin>();
+        const double centerX = (BoardLeft + DividerX) / 2;
 
+        // 釘陣以主盤面中心對稱，避免舊版右側通道讓靠發射道的第一格
+        // 進球率遠高於其他格子。
         for (var row = 0; row < 9; row++)
         {
             var y = 250 + row * 54;
-            var startX = row % 2 == 0 ? 96 : 124;
+            var offsets = row % 2 == 0
+                ? new[] { 28d, 84d, 140d, 196d, 252d }
+                : new[] { 0d, 56d, 112d, 168d, 224d, 280d };
 
-            for (var x = startX; x <= 590; x += 56)
+            foreach (var offset in offsets)
             {
-                var isBonus = row == 3 && Math.Abs(x - 348) < 30;
-                pins.Add(new Pin(x, y, isBonus));
+                pins.Add(new Pin(centerX - offset, y, row == 3 && offset == 28));
+                if (offset > 0)
+                {
+                    pins.Add(new Pin(centerX + offset, y, false));
+                }
             }
         }
 
         return pins;
     }
+
+    public static (double X, double Y) GetSettledBallPosition(int slotIndex, int existingCountInSlot)
+    {
+        var slotCenterX = BoardLeft + (slotIndex + 0.5) * SlotWidth;
+        var column = existingCountInSlot / BallsPerSlotColumn;
+        var row = existingCountInSlot % BallsPerSlotColumn;
+        var columnOffset = column switch
+        {
+            0 => 0,
+            1 => -BallRadius * 2,
+            _ => BallRadius * 2
+        };
+
+        // 一直欄直立四顆剛好填滿格子；第五顆起再往左右欄堆。
+        return (
+            slotCenterX + columnOffset,
+            BoardBottom - BallRadius - row * BallRadius * 2);
+    }
+
+    public static double GetTroughBallX(int index) => 72 + index * (BallRadius * 2 + 3);
 
     public static int GetSlotIndex(double ballX)
     {

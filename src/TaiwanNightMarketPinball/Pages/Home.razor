@@ -60,7 +60,7 @@
             else
             {
                 <button class="launch-button"
-                        disabled="@(_game.Phase is GamePhase.BallInPlay or GamePhase.GameOver)"
+                        disabled="@(_game.Phase is not (GamePhase.Ready or GamePhase.Charging))"
                         @onpointerdown="BeginCharge"
                         @onpointerup="ReleaseLaunch"
                         @onpointercancel="ReleaseLaunch">
@@ -68,7 +68,7 @@
                 </button>
             }
 
-            <button class="restart-button" @onclick="Restart">重新開局</button>
+            <button class="restart-button" disabled="@(_game.Phase == GamePhase.CollectingBalls)" @onclick="Restart">重新開局</button>
             <p class="message">@_game.Message</p>
 
             @if (_game.Phase == GamePhase.GameOver && !_scoreSubmitted)
@@ -120,6 +120,8 @@
                     <li>同一局同一格每打進 4 顆，額外得該格 10 倍分數。</li>
                     <li>力道太弱退回發射道，該顆不算。</li>
                     <li>碰到紅色獎勵釘，額外 +5 分。</li>
+                    <li>打過的彈珠留在格子裡，直立四顆填滿一欄。</li>
+                    <li>下一局抽掉橫桿，彈珠落回底部球槽再重新上球。</li>
                 </ul>
             </div>
         </aside>
@@ -237,7 +239,8 @@
                 var deltaSeconds = Math.Min((now - previous).TotalSeconds, 0.05);
                 previous = now;
 
-                if (_game.Phase is GamePhase.Charging or GamePhase.BallInPlay)
+                if (_game.Phase is GamePhase.Charging or GamePhase.BallInPlay or
+                    GamePhase.LoadingBall or GamePhase.CollectingBalls)
                 {
                     _game.Update(deltaSeconds);
                     await DrawAsync();
@@ -269,7 +272,14 @@
                 round = _game.Round,
                 ballsRemaining = _game.BallsRemaining,
                 score = _game.Score,
-                slotCounts = _game.SlotCounts.ToArray()
+                slotCounts = _game.SlotCounts.ToArray(),
+                supportBarOffset = _game.SupportBarOffset,
+                balls = _game.Balls.Select(ball => new
+                {
+                    x = ball.X,
+                    y = ball.Y,
+                    state = ball.State.ToString()
+                }).ToArray()
             });
     }
 

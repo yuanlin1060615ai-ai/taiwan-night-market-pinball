@@ -105,6 +105,7 @@ public sealed class PinballGameTests
         {
             game.LaunchWithPower(85);
             game.SettleBallInSlot(3);
+            Assert.True(game.SimulateUntilSettled());
         }
 
         Assert.Equal(4, game.SlotCounts[3]);
@@ -122,6 +123,7 @@ public sealed class PinballGameTests
         {
             game.LaunchWithPower(85);
             game.SettleBallInSlot(0);
+            Assert.True(game.SimulateUntilSettled());
         }
 
         Assert.Equal(100, game.LastBonusPoints);
@@ -137,6 +139,7 @@ public sealed class PinballGameTests
         {
             game.LaunchWithPower(85);
             game.SettleBallInSlot(0);
+            Assert.True(game.SimulateUntilSettled());
         }
 
         Assert.Equal(GamePhase.RoundComplete, game.Phase);
@@ -144,6 +147,9 @@ public sealed class PinballGameTests
         Assert.Equal(420, game.Score);
 
         Assert.True(game.StartNextRound());
+        Assert.Equal(GamePhase.CollectingBalls, game.Phase);
+        Assert.Equal(PinballGame.BallsPerRound, game.Balls.Count);
+        Assert.True(game.SimulateUntilSettled());
 
         Assert.Equal(2, game.Round);
         Assert.Equal(12, game.BallsRemaining);
@@ -164,12 +170,14 @@ public sealed class PinballGameTests
             {
                 Assert.True(game.LaunchWithPower(85));
                 game.SettleBallInSlot(0);
+                Assert.True(game.SimulateUntilSettled());
             }
 
             if (round < PinballGame.TotalRounds)
             {
                 Assert.Equal(GamePhase.RoundComplete, game.Phase);
                 Assert.True(game.StartNextRound());
+                Assert.True(game.SimulateUntilSettled());
             }
         }
 
@@ -192,6 +200,60 @@ public sealed class PinballGameTests
         Assert.Equal(11, game.BallsRemaining);
         Assert.True(game.Score >= 10);
         Assert.NotNull(game.LastSlot);
+    }
+
+    [Fact]
+    public void SettledBalls_StayStackedVerticallyInSlot()
+    {
+        var game = new PinballGame(seed: 42);
+
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.True(game.LaunchWithPower(85));
+            game.SettleBallInSlot(3);
+            Assert.True(game.SimulateUntilSettled());
+        }
+
+        var settled = game.Balls
+            .Where(ball => ball.State == BoardBallState.Settled)
+            .OrderByDescending(ball => ball.Y)
+            .ToArray();
+
+        Assert.Equal(4, settled.Length);
+        Assert.All(settled, ball => Assert.Equal(settled[0].X, ball.X));
+        Assert.Equal(BoardLayout.BoardBottom - BoardLayout.BallRadius, settled[0].Y);
+        Assert.Equal(
+            BoardLayout.SlotTop + BoardLayout.BallRadius,
+            settled[^1].Y,
+            precision: 0);
+        Assert.Equal(PinballGame.BallsPerRound, game.Balls.Count);
+        Assert.Equal(GamePhase.Ready, game.Phase);
+    }
+
+    [Fact]
+    public void LaunchDistribution_DoesNotConcentrateInFirstSlotByLauncher()
+    {
+        var counts = new int[BoardLayout.Slots.Count];
+        var launchIndex = 0;
+
+        for (var gameIndex = 0; gameIndex < 20; gameIndex++)
+        {
+            var game = new PinballGame(seed: 1000 + gameIndex);
+            for (var ball = 0; ball < PinballGame.BallsPerRound; ball++, launchIndex++)
+            {
+                var before = game.SlotCounts.ToArray();
+                var power = 25 + launchIndex * 37 % 76;
+                Assert.True(game.LaunchWithPower(power));
+                Assert.True(game.SimulateUntilSettled());
+
+                var slotIndex = Enumerable.Range(0, counts.Length)
+                    .Single(i => game.SlotCounts[i] == before[i] + 1);
+                counts[slotIndex]++;
+            }
+        }
+
+        Assert.Equal(240, counts.Sum());
+        Assert.All(counts, count => Assert.InRange(count, 12, 72));
     }
 
     [Theory]
